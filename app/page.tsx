@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   FolderUp,
+  GraduationCap,
   Menu,
   MessageSquarePlus,
   Send,
@@ -57,6 +58,13 @@ import {
 // under Vercel's 4.5MB body limit, and each request finishes well under the
 // 60s function cap — so large documents index across many short calls.
 const EMBED_BATCH_SIZE = 25;
+
+// What the "Quiz me" button asks. The student's next message is their answers.
+const QUIZ_PROMPT =
+  'Quiz me: ask me five questions about the ticked documents, using only the excerpts.' +
+  ' Mix recall and application questions, number them 1-5, and say which document each' +
+  ' comes from. Do not give the answers yet: when I reply with my answers, grade each one,' +
+  ' explain the correct answer, and give me a score out of 5.';
 
 /**
  * Embed and store an extracted document one batch at a time.
@@ -251,14 +259,23 @@ export default function Home() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    if (!input.trim()) return;
+    if (await sendMessage(input.trim())) setInput('');
+  };
+
+  // "Quiz me": five questions on the ticked documents. A quiz request matches no passage
+  // closely, so it reads the most passages Settings allows, whatever their relevance.
+  const handleQuiz = () =>
+    sendMessage(QUIZ_PROMPT, { ...settings, top_k: 10, min_score: 0 });
+
+  // Returns false when nothing was sent (busy, or the document list hasn't loaded).
+  const sendMessage = async (userMessage: string, chatSettings: ChatSettings = settings) => {
+    if (isLoading) return false;
     // undefined searches every document, [] none, and null means the document list
     // hasn't loaded, so the ticks can't be honoured yet (see lib/selection.ts).
     const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
-    if (scope === null) return;
+    if (scope === null) return false;
 
-    const userMessage = input.trim();
-    setInput('');
     setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
     setIsLoading(true);
     setError(null);
@@ -270,7 +287,7 @@ export default function Home() {
         body: JSON.stringify({
           message: userMessage,
           history: messages.map(({ role, content }) => ({ role, content })), // Only send role and content, not sources
-          settings: settings,
+          settings: chatSettings,
           document_ids: scope,
         }),
       });
@@ -303,6 +320,7 @@ export default function Home() {
     } finally {
       setIsLoading(false);
     }
+    return true;
   };
 
   const processFiles = useCallback(async (files: File[]) => {
@@ -899,6 +917,15 @@ export default function Home() {
                 )}
               </div>
             </div>
+            <button
+              onClick={handleQuiz}
+              disabled={isLoading || selectedDocIds.length === 0}
+              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-columbia-600 hover:bg-columbia-50 rounded-lg transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Five questions about the ticked documents"
+            >
+              <GraduationCap className="w-5 h-5" />
+              <span className="hidden sm:inline">Quiz me</span>
+            </button>
             <button
               onClick={handleNewChat}
               className="p-2 hover:bg-slate-100 rounded-lg transition-colors"
